@@ -9,7 +9,8 @@ const BUSY = ['initializing', 'recording', 'stopping', 'exporting', 'finalizing'
 let detected = false, busy = false, starting = false;
 let currentStatus = {}, hostStatus = {}, shownStatusError = '';
 let convertButtons = [];
-function updateConvertButtons() {
+function updateJobInputs() {
+  $('outputName').disabled = busy || starting;
   for (const button of convertButtons) button.disabled = busy || starting;
 }
 
@@ -45,15 +46,18 @@ $('detect').addEventListener('click',detect);
 $('start').addEventListener('click',async()=>{
   if(starting || busy || !detected) return;
   starting=true; $('start').disabled=true; $('error').textContent='';
-  updateConvertButtons();
+  updateJobInputs();
   try {
     const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
     if(!tab) throw Error('No active tab');
-    const result=await send('START',{tabId:tab.id,maxMinutes:Number($('maxMinutes').value||0)});
+    const result = await send('START', {
+      tabId:tab.id, maxMinutes:Number($('maxMinutes').value || 0), outputName:$('outputName').value
+    });
     if(result.error) throw Error(result.error);
+    if (result.backend === 'native') $('outputName').value = '';
     await update();
   } catch(e) { $('error').textContent=String(e); }
-  finally {starting=false; $('start').disabled=busy || !detected; updateConvertButtons();}
+  finally {starting=false; $('start').disabled=busy || !detected; updateJobInputs();}
 });
 $('stop').addEventListener('click', async () => {
   $('error').textContent = '';
@@ -94,7 +98,7 @@ async function update() {
     if (s.fallback) $('jobDetails').textContent += ` · ${s.fallback}`;
     const wasBusy = busy;
     busy = BUSY.includes(phase) || !!s.captureBusy;
-    updateConvertButtons();
+    updateJobInputs();
     $('cancel').disabled = !['recording', 'stopping', 'finalizing', 'processing'].includes(phase);
     if (wasBusy && !busy) {
       void refreshFiles();
@@ -114,18 +118,19 @@ async function update() {
 async function convertSavedFile(name) {
   if (busy || starting) return;
   starting = true;
-  updateConvertButtons();
+  updateJobInputs();
   $('start').disabled = true;
   $('error').textContent = '';
   try {
-    const reply = await send('CONVERT_SAVED_TS', {name});
+    const reply = await send('CONVERT_SAVED_TS', {name, outputName:$('outputName').value});
     if (reply.error) throw Error(reply.error);
+    $('outputName').value = '';
     await update();
   } catch (error) {
     $('error').textContent = error.message;
   } finally {
     starting = false;
-    updateConvertButtons();
+    updateJobInputs();
     $('start').disabled = busy || !detected;
   }
 }
@@ -208,7 +213,7 @@ async function refreshFiles() {
       if (convertButton) item.append(convertButton);
       list.append(item);
     }
-    updateConvertButtons();
+    updateJobInputs();
   } catch (e) { $('error').textContent = String(e); }
 }
 $('refreshFiles').onclick = refreshFiles;

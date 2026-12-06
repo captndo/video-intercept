@@ -122,6 +122,8 @@ Every request has `v`, `type`, `request_id` and, where applicable, `job_id`. Res
 | `cleanup_job` | job ID | cleanup confirmation |
 | `ping` | none | pong |
 
+Hosts that advertise `output_names` in the `hello` capabilities accept an optional `output_name` in `create_job`. The host validates it as a filename in the configured directory and uses the recording title when it is omitted.
+
 Example initialization (illustrative values):
 
 ```json
@@ -252,7 +254,7 @@ ffmpeg -nostdin -loglevel error -i video.mp4 -i audio.mp4 \
 
 For MPEG-TS, retain the current `0:v:0` and optional `0:a:0?` mappings. Use `std::process::Command` or `tokio::process::Command` with separate arguments, never a shell. Capture bounded stderr and optionally parse `-progress pipe:1`; redirect child stdout away from the native protocol stream. Use `ffprobe` to validate expected tracks and plausible durations where available; do not silently truncate or change timestamps to hide synchronization issues.
 
-Native jobs stage in the configured destination directory and publish with atomic no-replace semantics. Report output conflicts and preserve verified inputs for retry. The standalone CLI retains its documented replacement behavior on rerun. Do not delete inputs on conversion failure. Compression, HEVC/AV1 options and native file dialogs are follow-up features, not MVP requirements.
+Native jobs stage in the configured destination directory and publish with atomic no-replace semantics. If a name is taken, try numbered names such as `Lecture (2).mp4`. Preserve verified inputs on failure for retry. The standalone CLI retains its documented replacement behavior on rerun. Compression, HEVC/AV1 options and native file dialogs are follow-up features.
 
 ## 9. Extension implementation
 

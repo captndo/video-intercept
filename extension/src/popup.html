@@ -13,7 +13,13 @@
     <p id="jobDetails" class="hint"></p>
     <p id="outputPath" class="hint output-path"></p>
   </section>
-  <section class="panel"><div class="line"><label for="maxMinutes">Automatic stop after</label><input id="maxMinutes" type="number" value="0" min="0" max="720" step="1" style="width:75px"> <span>minutes</span></div><p class="hint">0 means no limit. VOD uses media duration; live streams use elapsed time.</p></section>
+  <section class="panel">
+    <label for="outputName">MP4 filename <span class="hint">(optional)</span></label>
+    <input id="outputName" type="text" maxlength="204" placeholder="Use the recording title" spellcheck="false" autocomplete="off">
+    <p class="hint">Used for native recordings and saved TS conversions.</p>
+    <div class="line duration-setting"><label for="maxMinutes">Automatic stop after</label><input id="maxMinutes" type="number" value="0" min="0" max="720" step="1" style="width:75px"> <span>minutes</span></div>
+    <p class="hint">0 means no limit. VOD uses media duration; live streams use elapsed time.</p>
+  </section>
   <p id="error" role="alert"></p>
   <div class="actions"><button id="start" class="primary">● Start recording</button><button id="stop" class="quiet">■ Stop &amp; save</button><button id="cancel" class="danger">Cancel</button></div>
   <section class="panel"><div class="line"><strong>Saved recordings</strong><button id="refreshFiles" class="quiet">↻ Refresh</button></div><div id="files" class="saved-list"><p class="hint">No recordings yet</p></div></section>

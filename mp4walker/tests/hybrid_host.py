@@ -66,11 +66,12 @@ class Host:
     def hello(self):
         return self.request("hello", supported_versions=[1])
 
-    def create(self, output, format_="ts", keep=False):
+    def create(self, output, format_="ts", keep=False, output_name=None):
         job_id = str(uuid.uuid4())
         response = self.request(
             "create_job", job_id=job_id, format=format_, title="Generated / test",
             destination={"mode": "configured_directory", "directory": str(output)}, keep_sources=keep,
+            output_name=output_name,
         )
         assert response["type"] == "job_created", response
         return response

@@ -9,3 +9,5 @@ input[type=number] { background:#fafcff; color:#17243c; border:1px solid #d4deee
 .dot.initializing,.dot.finalizing,.dot.processing,.dot.cancelling { background:#e4a02a; }
 .output-path { overflow-wrap:anywhere; color:#285ca6; }
 #nativeJobs { margin-top:8px; }
+#outputName { display:block; width:100%; margin-top:6px; padding:7px; border:1px solid #d4deee; border-radius:5px; background:#fafcff; color:inherit; font:inherit; }
+.duration-setting { margin-top:12px; }

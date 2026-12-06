@@ -99,7 +99,7 @@ impl Host {
             self.ffmpeg_ready = Some(ffmpeg);
             return Ok(json!({
                 "type": "hello", "selected_version": 1, "host_version": env!("CARGO_PKG_VERSION"),
-                "capabilities": {"ffmpeg": ffmpeg, "ffprobe": ffprobe}
+                "capabilities": {"ffmpeg": ffmpeg, "ffprobe": ffprobe, "output_names": true}
             }));
         }
         if request.kind == "ping" {

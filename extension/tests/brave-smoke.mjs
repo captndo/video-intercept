@@ -177,7 +177,8 @@ async function smokeTest(mediaOrigin) {
       await detect(); return !document.querySelector('#start').disabled &&
         document.querySelector('#detected').textContent.includes(${JSON.stringify(format === 'ts' ? 'HLS playlist detected' : 'CMAF video')});
     })()`));
-    await popup.run("document.querySelector('#start').click()");
+    await popup.run(`document.querySelector('#outputName').value = 'Workshop.mp4';
+      document.querySelector('#start').click()`);
     await until(`${format} job start`, async () => {
       const status = await nativeStatus();
       const popupError = await popup.run("document.querySelector('#error').textContent");
@@ -194,6 +195,7 @@ async function smokeTest(mediaOrigin) {
       return status?.state === 'done' && status?.format === format && status?.outputPath && status;
     });
     assertPlayableMp4(result.outputPath);
+    assert.equal(basename(result.outputPath), format === 'ts' ? 'Workshop.mp4' : 'Workshop (2).mp4');
     console.log(`Brave recorded ${format} and published a playable MP4.`);
   }
   assert.equal((await readdir(output)).length, 2);
@@ -278,7 +280,8 @@ async function smokeTest(mediaOrigin) {
   await until('saved TS conversion button', () => popup.run(
     "!!document.querySelector('.convert-ts:enabled')"
   ));
-  await popup.run("document.querySelector('.convert-ts:enabled').click()");
+  await popup.run(`document.querySelector('#outputName').value = 'Saved workshop';
+    document.querySelector('.convert-ts:enabled').click()`);
   const converted = await until('playable MP4 from OPFS', async () => {
     const status = await nativeStatus();
     const error = await popup.run("document.querySelector('#error').textContent");
@@ -286,6 +289,7 @@ async function smokeTest(mediaOrigin) {
     return status?.source === 'saved-ts' && status.state === 'done' && status.outputPath && status;
   });
   assertPlayableMp4(converted.outputPath);
+  assert.equal(basename(converted.outputPath), 'Saved workshop.mp4');
   assert.equal((await readdir(output)).length, 4);
   assert.deepEqual((await listSaved()).recordings.find(file => file.name === saved.name), saved);
   console.log('Brave converted a saved OPFS MPEG-TS recording into MP4 and kept the original.');

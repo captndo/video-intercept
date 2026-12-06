@@ -57,8 +57,16 @@ def test_native(binary, base, output, fixtures):
     ts, video, audio = fixtures
     with Host(binary, base) as host:
         assert host.request("hello", v=2, supported_versions=[2])["error"]["code"] == "VERSION_MISMATCH"
-        assert host.hello()["capabilities"]["ffmpeg"] is True
+        capabilities = host.hello()["capabilities"]
+        assert capabilities["ffmpeg"] is True and capabilities["output_names"] is True
         assert host.request("ping")["type"] == "pong"
+        for invalid_name in ("../escape.mp4", "/absolute.mp4", "folder\\escape", ".mp4", "x" * 201):
+            rejected = host.request(
+                "create_job", job_id="00000000-0000-0000-0000-000000000001",
+                title="Invalid filename", format="ts", output_name=invalid_name,
+                destination={"mode": "configured_directory", "directory": str(output)},
+            )
+            assert rejected["error"]["code"] == "INVALID_OUTPUT_NAME", rejected
         blocked = base / "unwritable"
         blocked.mkdir(mode=0o500)
         if os.geteuid() != 0:
@@ -107,18 +115,24 @@ def test_native(binary, base, output, fixtures):
         assert host.wait(job["job_id"], "cancelled")["output_path"] is None
         assert_closed(job)
 
-        for fmt, tracks, has_audio in [
-            ("cmaf", {"video": video, "audio": audio}, True),
-            ("ts", {"input": ts}, True),
-            ("ts", {"input": ts.with_name("video-only.ts")}, False),
+        first_output = None
+        for fmt, tracks, has_audio, output_name, expected_name in [
+            ("cmaf", {"video": video, "audio": audio}, True, "Lesson", "Lesson.mp4"),
+            ("ts", {"input": ts}, True, "Lesson.MP4", "Lesson (2).mp4"),
+            ("ts", {"input": ts.with_name("video-only.ts")}, False, None, "Generated _ test.mp4"),
         ]:
-            job = host.create(output, fmt, keep=fmt == "cmaf")
+            job = host.create(output, fmt, keep=fmt == "cmaf", output_name=output_name)
             sizes = {track: put_track(job, track, path) for track, path in tracks.items()}
             assert host.request("finalize_job", job_id=job["job_id"], track_bytes=sizes)["type"] == "finalize_accepted"
             status = host.wait(job["job_id"], "completed", "failed")
             assert status["phase"] == "completed", status
             assert_closed(job)
             assert_mp4(status["output_path"], has_audio)
+            assert Path(status["output_path"]) == output / expected_name, status
+            if first_output is None:
+                first_output = (output / "Lesson.mp4").read_bytes()
+            else:
+                assert (output / "Lesson.mp4").read_bytes() == first_output
 
         job = host.create(output)
         assert upload(job, "input", 0, b"corrupt media payload")[0] == 200
@@ -128,27 +142,31 @@ def test_native(binary, base, output, fixtures):
         assert (host.data / "jobs" / job["job_id"] / "input.ts").exists()
         assert_closed(job)
 
-        job = host.create(output)
+        retry_dir = output / "retry"
+        retry_dir.mkdir()
+        job = host.create(retry_dir, output_name="Retry fixture")
         size = put_track(job, "input", ts)
         manifest_path = host.data / "jobs" / job["job_id"] / "job.json"
         destination = Path(json.loads(manifest_path.read_text())["output_path"])
-        destination.write_bytes(b"existing file")
+        # The destination becomes unavailable after the browser has uploaded the source.
+        retry_dir.rmdir()
         host.request("finalize_job", job_id=job["job_id"], track_bytes={"input": size})
-        conflict = host.wait(job["job_id"], "failed")
-        assert conflict["error"]["code"] == "OUTPUT_EXISTS" and conflict["can_retry"]
-        assert destination.read_bytes() == b"existing file"
-        destination.unlink()
+        failed = host.wait(job["job_id"], "failed")
+        assert failed["can_retry"], failed
+        retry_dir.mkdir()
 
     with Host(binary, base) as host:
         host.hello()
         assert host.request("retry_processing", job_id=job["job_id"])["type"] == "retry_accepted"
         retried = host.wait(job["job_id"], "completed", "failed")
         assert retried["phase"] == "completed", retried
+        assert Path(retried["output_path"]) == destination
         assert_mp4(retried["output_path"])
 
-    # Simulate the durable checkpoint immediately before the completed state was recorded.
+    # Recover a publication checkpoint written by a host predating optional filenames.
     checkpoint = json.loads(manifest_path.read_text())
     checkpoint["phase"] = "processing"
+    checkpoint.pop("output_stem")
     manifest_path.write_text(json.dumps(checkpoint))
     with Host(binary, base) as host:
         host.hello()
@@ -164,7 +182,7 @@ def test_native(binary, base, output, fixtures):
         assert interrupted["committed"]["input"] == len(b"interrupted")
 
     assert not list(output.glob("*.part"))
-    assert len(list(output.glob("*.mp4"))) == 4
+    assert len(list(output.rglob("*.mp4"))) == 4
 
 
 def test_failures(binary, base, output, ts):

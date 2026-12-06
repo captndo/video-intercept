@@ -124,6 +124,8 @@ struct Manifest {
     verified: bool,
     keep_sources: bool,
     output_path: PathBuf,
+    #[serde(default)]
+    output_stem: Option<String>,
     output: Option<Identity>,
     staged: Option<PathBuf>,
     last_error: Option<Failure>,
@@ -245,6 +247,11 @@ impl Job {
         messages: mpsc::Sender<Value>,
     ) -> Result<Self> {
         validate_id(id)?;
+        let output_stem = request
+            .output_name
+            .as_deref()
+            .map(validate_output_name)
+            .transpose()?;
         if request.destination.mode != "configured_directory"
             || !request.destination.directory.is_absolute()
         {
@@ -319,7 +326,11 @@ impl Job {
                 .collect();
             let title = title.trim_matches([' ', '.']);
             let title = if title.is_empty() { "Recording" } else { title };
-            let output_path = destination.join(format!("{title} - {id}.mp4"));
+            let output_stem = output_stem.unwrap_or_else(|| {
+                let stem = without_mp4_extension(title).trim_end_matches([' ', '.']);
+                if stem.is_empty() { "Recording" } else { stem }
+            });
+            let output_path = destination.join(format!("{output_stem}.mp4"));
             let mut committed = BTreeMap::new();
             for track in request.format.tracks() {
                 private_file(&dir.join(track.file_name()))?;
@@ -336,6 +347,7 @@ impl Job {
                 committed,
                 verified: false,
                 output_path,
+                output_stem: Some(output_stem.into()),
                 output: None,
                 staged: None,
                 last_error: None,
@@ -669,9 +681,7 @@ impl Job {
             return Err(Failure::new("INVALID_PHASE", "Processing was interrupted"));
         }
         manifest.output = Some(identity);
-        self.persist(&manifest)?;
-        // Both paths share a directory. Creating the final link is atomic and never replaces an entry.
-        publish_no_replace(staged, &manifest.output_path)?;
+        self.publish_link(staged, &mut manifest)?;
         let mut completed = manifest.clone();
         completed.set_phase(Phase::Completed);
         // Keep the staging link and source tracks if the publication checkpoint cannot be made durable.
@@ -688,6 +698,39 @@ impl Job {
         drop(manifest);
         self.remove_unused_files();
         Ok(())
+    }
+
+    fn publish_link(&self, staged: &Path, manifest: &mut Manifest) -> Result<()> {
+        let Some(stem) = &manifest.output_stem else {
+            // Older jobs already have a durable output name.
+            self.persist(manifest)?;
+            return publish_no_replace(staged, &manifest.output_path);
+        };
+        let stem = stem.clone();
+        for number in 1..=9999 {
+            let filename = if number == 1 {
+                format!("{stem}.mp4")
+            } else {
+                format!("{stem} ({number}).mp4")
+            };
+            let candidate = manifest.output_path.with_file_name(filename);
+            match candidate.symlink_metadata() {
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            manifest.output_path = candidate;
+            // Store the exact path and staged file identity before linking so recovery can find it.
+            self.persist(manifest)?;
+            match publish_no_replace(staged, &manifest.output_path) {
+                Err(error) if error.code == "OUTPUT_EXISTS" => continue,
+                result => return result,
+            }
+        }
+        Err(Failure::new(
+            "OUTPUT_EXISTS",
+            "There are no available numbers for this MP4 filename",
+        ))
     }
 
     pub fn abort(self: &Arc<Self>, failure: Failure) {
@@ -776,6 +819,30 @@ fn publish_no_replace(staged: &Path, output: &Path) -> Result<()> {
     })
 }
 
+fn without_mp4_extension(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, extension)) if extension.eq_ignore_ascii_case("mp4") => stem,
+        _ => name,
+    }
+}
+
+fn validate_output_name(name: &str) -> Result<&str> {
+    let stem = without_mp4_extension(name.trim()).trim_end();
+    if stem.is_empty()
+        || stem.len() > 200
+        || stem.starts_with('.')
+        || stem.ends_with('.')
+        || stem.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || stem.chars().any(char::is_control)
+    {
+        return Err(Failure::new(
+            "INVALID_OUTPUT_NAME",
+            "Enter a plain filename of up to 200 bytes without path separators, reserved characters, or leading or trailing dots",
+        ));
+    }
+    Ok(stem)
+}
+
 #[derive(Deserialize)]
 pub struct Destination {
     mode: String,
@@ -787,6 +854,8 @@ pub struct Create {
     pub format: Format,
     title: String,
     destination: Destination,
+    #[serde(default)]
+    output_name: Option<String>,
     #[serde(default)]
     keep_sources: bool,
 }

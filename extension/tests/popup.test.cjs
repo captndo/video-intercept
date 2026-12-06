@@ -94,8 +94,10 @@ test('saved TS conversion sends the selected file name without exporting it', as
   const row = p.elements.get('files').children[0];
   const convert = row.children.find(button => button.textContent === 'Convert to MP4');
   assert.ok(convert);
+  p.elements.get('outputName').value = 'Saved workshop';
   await convert.onclick();
   const request = p.requests.find(msg => msg.type === 'CONVERT_SAVED_TS');
   assert.equal(request.name, 'hls-recording-2026-11-13T00-00-00-000Z.ts');
+  assert.equal(request.outputName, 'Saved workshop');
   assert.equal(p.requests.some(msg => msg.type === 'EXPORT_RECORDING'), false);
 });

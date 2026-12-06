@@ -130,10 +130,10 @@ async function startExclusive(action) {
   }
 }
 
-async function startJob(type, fields, format, title, settings, source) {
+async function startJob({type, fields, format, title, settings, source, outputName}) {
   await ensureOffscreen();
   const jobId = crypto.randomUUID();
-  const backend = await nativeJobs.open(jobId, format, title, settings, source);
+  const backend = await nativeJobs.open(jobId, {format, title, settings, source, outputName});
   try {
     const status = await relay(type, {...fields, jobId, ...backend});
     if (!status || status.error) throw Error(status?.error || 'Offscreen recorder did not start');
@@ -157,17 +157,18 @@ function startRecording(msg) {
     if (!selected.ready) throw Error(selected.message);
     const tab = await chrome.tabs.get(msg.tabId).catch(() => null);
     const title = tab?.title?.slice(0, 160) || 'Recording';
-    return startJob('START', {...selected, maxMinutes}, selected.mode, title, await nativeJobs.settings());
+    return startJob({type:'START', fields:{...selected, maxMinutes}, format:selected.mode, title,
+      settings:await nativeJobs.settings(), outputName:msg.outputName});
   });
 }
 
-function convertSavedTs(name) {
+function convertSavedTs(name, outputName) {
   return startExclusive(async () => {
     if (typeof name !== 'string' || !/^[^/\\]+\.ts$/i.test(name)) throw Error('Choose a saved MPEG-TS recording');
     const settings = await nativeJobs.settings();
     if (!settings.outputDirectory) throw Error('Set an output folder in Settings before converting to MP4');
-    return startJob('START_SAVED_TS', {name}, 'ts', name.slice(0, -3),
-      {...settings, nativeEnabled:true, allowFallback:false}, 'saved-ts');
+    return startJob({type:'START_SAVED_TS', fields:{name}, format:'ts', title:name.slice(0, -3),
+      settings:{...settings, nativeEnabled:true, allowFallback:false}, source:'saved-ts', outputName});
   });
 }
 
@@ -194,7 +195,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'CANCEL': return nativeJobs.cancel();
       case 'LIST_RECORDINGS': return relay('LIST_RECORDINGS');
       case 'EXPORT_RECORDING': return relay('EXPORT_RECORDING', {name:msg.name});
-      case 'CONVERT_SAVED_TS': return convertSavedTs(msg.name);
+      case 'CONVERT_SAVED_TS': return convertSavedTs(msg.name, msg.outputName);
       case 'DELETE_RECORDING': return relay('DELETE_RECORDING', {name:msg.name});
       case 'STATUS': return nativeJobs.status();
       case 'NATIVE_CHECK': return nativeJobs.check(msg.probe === true);

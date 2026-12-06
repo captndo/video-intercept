@@ -8,6 +8,8 @@ If you previously loaded the unpacked add-on from the repository's former root-l
 
 Enable native recording in **Settings** after registering the host. Completed MPEG-TS and split CMAF recordings publish one MP4 to the chosen folder. Use **Stop & save** to finish capture and process its tracks, or **Cancel** to abort. A failed transfer preserves native staging data for cleanup. Conversion can be retried when the host still has verified tracks. [Native host installation](../mp4walker/README.md#automatic-mp4-recording-in-brave)
 
+Enter an **MP4 filename** before starting a native recording or converting a saved TS file. The `.mp4` extension is optional. Leave the field blank to use the recording title or saved source name. If the name is taken, the host saves the next numbered name, for example `Lecture (2).mp4`.
+
 ## Browser storage and manual export
 
 For a saved MPEG-TS recording, choose **Convert to MP4** in **Saved recordings**. The native host writes the MP4 to the output folder in Settings and keeps the original `.ts` in browser storage. This action works with automatic native recording turned off, provided the host is installed and an output folder is configured.

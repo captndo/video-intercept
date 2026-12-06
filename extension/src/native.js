@@ -142,14 +142,22 @@ class NativeJobs {
     }
   }
 
-  async open(jobId, format, title, settings, source) {
+  async open(jobId, {format, title, settings, source, outputName = ''}) {
+    if (typeof outputName !== 'string') throw new NativeError('INVALID_OUTPUT_NAME', 'Enter a plain MP4 filename.');
+    outputName = outputName.trim();
+    if (outputName && !settings.nativeEnabled) {
+      throw new NativeError('NATIVE_DISABLED', 'Enable native MP4 recording in Settings to use a filename for new recordings.');
+    }
     if (!settings.nativeEnabled) return {backend:'opfs'};
-    const job = this.activate(jobId, {format, title, source, startedAt:Date.now(), bytes:0});
+    const job = this.activate(jobId, {format, title:outputName || title, source, startedAt:Date.now(), bytes:0});
     try {
       job.client = this.connect(job);
       const hello = await job.client.hello();
       job.host = {available:true, ffmpeg:hello.capabilities.ffmpeg, ffprobe:hello.capabilities.ffprobe, version:hello.host_version};
       if (!job.host.ffmpeg) throw new NativeError('FFMPEG_NOT_FOUND', 'FFmpeg is missing in Brave’s native host.');
+      if (outputName && hello.capabilities.output_names !== true) {
+        throw new NativeError('HOST_UPDATE_REQUIRED', 'Rebuild and reinstall the native host to use a custom MP4 filename.');
+      }
     } catch (error) {
       this.release(job);
       if (settings.allowFallback && NATIVE_FALLBACK.includes(error.code)) {
@@ -162,6 +170,7 @@ class NativeJobs {
       await this.remember(job, true);
       const reply = await job.client.request('create_job', {
         job_id:jobId, title, format, keep_sources:settings.keepSources,
+        ...(outputName ? {output_name:outputName} : {}),
         destination:{mode:'configured_directory', directory:settings.outputDirectory}
       });
       job.created = true;
