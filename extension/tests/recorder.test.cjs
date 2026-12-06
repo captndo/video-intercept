@@ -12,7 +12,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-function recorder({ ended = true, holdWrite = false, downloadError = false, closeError = false, count = 1, uploadError = false, savedBytes } = {}) {
+function recorder({ ended = true, holdWrite = false, downloadError = false, closeError = false, count = 1, uploadError = false, segmentStatus, savedBytes } = {}) {
   let listener;
   let committed = false;
   let removed = false;
@@ -73,7 +73,7 @@ function recorder({ ended = true, holdWrite = false, downloadError = false, clos
         remove() {}
       })
     },
-    setTimeout() {},
+    setTimeout:queueMicrotask,
     fetch: async (url, opts) => {
       if (opts.method === 'PUT') {
         uploaded.push(...opts.body);
@@ -83,6 +83,7 @@ function recorder({ ended = true, holdWrite = false, downloadError = false, clos
         return {ok:true, json:async () => ({next_offset:Number(new URL(url).searchParams.get('offset')) + opts.body.byteLength})};
       }
       requested.push(url);
+      if (segmentStatus && url.endsWith('.ts')) return {ok:false, status:segmentStatus};
       return {
       ok: true,
       arrayBuffer: async () => url.endsWith('.ts')
@@ -210,14 +211,14 @@ test('native Stop and save waits for the pending append, then finalizes exactly 
   assert.equal(run.downloads, 0);
 });
 
-test('native Cancel aborts the job without requesting conversion', async () => {
+test('native Cancel stops the recorder and leaves host cancellation to the service worker', async () => {
   const run = recorder({holdWrite:true, ended:false});
   await run.send('START', native);
   await run.writing;
   await run.send('CANCEL');
   run.releaseWrite();
   await run.finished();
-  assert.deepEqual(run.commands.map(cmd => [cmd.type, cmd.failed]), [['NATIVE_ABORT', false]]);
+  assert.deepEqual(run.commands, []);
   assert.equal((await run.send('STATUS')).state, 'cancelled');
 });
 
@@ -230,8 +231,24 @@ test('native disk failure bypasses media retries, OPFS, and conversion', async (
   assert.equal(status.state, 'error');
   assert.equal(status.bytes, 0);
   assert.equal(run.requested.filter(url => url.endsWith('.ts')).length, 1);
-  assert.deepEqual(run.commands.map(cmd => [cmd.type, cmd.failed]), [['NATIVE_ABORT', true]]);
+  assert.deepEqual(run.commands.map(cmd => cmd.type), ['NATIVE_ABORT']);
+  assert.equal(run.commands[0].failure.code, 'DISK_FULL');
+  assert.equal(run.commands[0].failure.message, status.error);
   assert.equal(run.downloads, 0);
+});
+
+test('a rejected first segment keeps its source HTTP error when native recording aborts', async () => {
+  const run = recorder({segmentStatus:403});
+  await run.send('START', {...native, url:'https://example.test/private-path/recording.m3u8?token=redacted'});
+  await run.finished();
+  const status = await run.send('STATUS');
+  assert.equal(status.errorCode, 'SOURCE_HTTP_403');
+  assert.equal(status.error, 'The source returned HTTP 403 for segment 0.');
+  assert.equal(status.segments, 0);
+  assert.equal(status.retryCount, 3);
+  assert.deepEqual(run.commands.map(cmd => cmd.type), ['NATIVE_ABORT']);
+  assert.equal(run.commands[0].failure.code, status.errorCode);
+  assert.equal(run.commands[0].failure.message, status.error);
 });
 
 test('a saved TS is read in bounded slices and finalized with the exact source bytes', async () => {

@@ -80,16 +80,14 @@ class NativeHttpStorageBackend {
     throw new NativeUploadError('UPLOAD_TIMEOUT', 'Native upload did not acknowledge the chunk.');
   }
 
-  async finalize(job, trackSizes) {
-    await this.control('NATIVE_FINALIZE', job, {trackSizes});
+  async finalize(job) {
+    await this.control('NATIVE_FINALIZE', job, {trackSizes:job.offsets});
     job.secret = null;
   }
 
-  async abort(job, reason) {
+  async abort(job, reason, failure) {
     this.interrupt(job);
-    if (reason !== 'host_disconnected') {
-      await this.control('NATIVE_ABORT', job, {failed: reason !== 'cancelled'});
-    }
+    if (reason === 'failed') await this.control('NATIVE_ABORT', job, {failure});
   }
 
   interrupt(job) {

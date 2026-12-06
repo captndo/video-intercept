@@ -96,7 +96,7 @@ class CDP {
   }
 }
 
-let browser, cdp, browserError = '', segmentDelay = 0;
+let browser, cdp, browserError = '', segmentDelay = 0, rejectFirstSegment = false;
 const fixtureServer = createServer(async (req, res) => {
   const file = basename(new URL(req.url, 'http://localhost').pathname);
   if (!file) {
@@ -113,6 +113,7 @@ const fixtureServer = createServer(async (req, res) => {
       }
       </script>`);
   }
+  if (rejectFirstSegment && file === 'ts-0.ts') return res.writeHead(403).end();
   try {
     if (segmentDelay && /\.(ts|m4s)$/.test(file)) await delay(segmentDelay);
     const info = await stat(join(fixtures, file));
@@ -199,6 +200,29 @@ async function smokeTest(mediaOrigin) {
     console.log(`Brave recorded ${format} and published a playable MP4.`);
   }
   assert.equal((await readdir(output)).length, 2);
+
+  segmentDelay = 0;
+  rejectFirstSegment = true;
+  await cdp.send('Target.activateTarget', {targetId:media.targetId});
+  await media.run("fetch('plain.m3u8').then(r => r.text())");
+  await until('MPEG-TS failure fixture detection', () => popup.run(`(async () => {
+    await detect(); return !document.querySelector('#start').disabled &&
+      document.querySelector('#detected').textContent.includes('HLS playlist detected');
+  })()`));
+  await popup.run("document.querySelector('#start').click()");
+  const failed = await until('failed native recording', async () => {
+    const status = await nativeStatus();
+    return status?.state === 'error' && !status.captureBusy && status;
+  });
+  assert.equal(failed.bytes, 0);
+  assert.equal(failed.errorCode, 'SOURCE_HTTP_403');
+  assert.equal(failed.error, 'The source returned HTTP 403 for segment 0.');
+  await until('popup displays the source failure', () => popup.run(
+    "document.querySelector('#error').textContent === 'The source returned HTTP 403 for segment 0.'"
+  ));
+  assert.equal((await readdir(output)).length, 2);
+  rejectFirstSegment = false;
+  console.log('Brave displayed the source HTTP 403 after the native host aborted capture.');
 
   async function startSlowRecording() {
     segmentDelay = 750;

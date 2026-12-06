@@ -3,12 +3,19 @@ const state = {
   state: 'idle', url: '', segments: 0, bytes: 0, error: '', exportError: '',
   job: null, fileName: '', keys: new Map(), maxMinutes: 0,
   running: false, stopping: false, run: null, startedAt: null, endedAt: null, mediaSeconds: 0,
-  lastSequence: null, lastSegmentAt: null, retryCount: 0, lastMessage: '', gaps: 0, totalSegments: null, totalMediaSeconds: null, vod: false
+  lastSequence: null, retryCount: 0, lastMessage: '', gaps: 0, totalSegments: null, totalMediaSeconds: null, vod: false
 };
 const decoder = new TextDecoder();
 const MAX_MINUTES = 720;
 const opfs = new OpfsStorageBackend();
 const nativeStorage = new NativeHttpStorageBackend();
+
+class SourceMediaError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
 
 async function openRecording(metadata) {
   state.job = await state.storage.createJob(metadata);
@@ -29,7 +36,6 @@ async function appendTrack(track, bytes, media = true) {
     }
     throw error;
   }
-  state.trackSizes[track] = (state.trackSizes[track] || 0) + bytes.byteLength;
   state.bytes += bytes.byteLength;
   if (media) state.mediaTracks.add(track);
 }
@@ -40,8 +46,7 @@ function status() {
     jobId:state.jobId, backend:state.backend, format:state.format, source:state.source, errorCode:state.errorCode,
     fallback:state.fallback,
     bytes: state.bytes, error: state.error, exportError: state.exportError, startedAt: state.startedAt, endedAt: state.endedAt,
-    mediaSeconds: state.mediaSeconds, lastSequence: state.lastSequence,
-    lastSegmentAt: state.lastSegmentAt, retryCount: state.retryCount,
+    mediaSeconds: state.mediaSeconds, lastSequence: state.lastSequence, retryCount: state.retryCount,
     lastMessage: state.lastMessage, gaps: state.gaps, fileName: state.fileName, maxMinutes: state.maxMinutes, totalSegments: state.totalSegments, totalMediaSeconds: state.totalMediaSeconds, vod: state.vod
   };
 }
@@ -69,7 +74,9 @@ function parsePlaylist(text, baseUrl) {
     if (!next) throw Error('Master playlist has no variant URL');
     return { variant: new URL(next, baseUrl).href };
   }
-  if (lines.some(x => /^#EXT-X-(MAP|BYTERANGE):/.test(x))) throw Error('Fragmented or byte-range HLS requires the appropriate backend; MPEG-TS capture refused');
+  if (lines.some(x => /^#EXT-X-(MAP|BYTERANGE):/.test(x))) {
+    throw new SourceMediaError('UNSUPPORTED_HLS_FORMAT', 'The playlist uses fragmented or byte-range HLS and cannot be recorded as MPEG-TS.');
+  }
   const first = lines.find(x => x.startsWith('#EXT-X-MEDIA-SEQUENCE:'));
   let sequence = first ? Number(first.split(':')[1]) : 0;
   if (!Number.isSafeInteger(sequence)) throw Error('Invalid media sequence');
@@ -123,10 +130,20 @@ function recordingSignal() {
   return state.cancelSignal ? AbortSignal.any([timeout, state.cancelSignal.signal]) : timeout;
 }
 
-async function fetchBuffer(url) {
-  const response = await fetch(url, { credentials: 'include', cache: 'no-store', signal: recordingSignal() });
-  if (!response.ok) throw Error(`HTTP ${response.status} fetching ${new URL(url).pathname}`);
-  return response.arrayBuffer();
+async function fetchBuffer(url, resource = 'the HLS playlist') {
+  try {
+    const response = await fetch(url, { credentials: 'include', cache: 'no-store', signal: recordingSignal() });
+    if (!response.ok) {
+      throw new SourceMediaError(`SOURCE_HTTP_${response.status}`, `The source returned HTTP ${response.status} for ${resource}.`);
+    }
+    return await response.arrayBuffer();
+  } catch (error) {
+    if (error instanceof SourceMediaError || state.cancelSignal?.signal.aborted) throw error;
+    if (error.name === 'TimeoutError') {
+      throw new SourceMediaError('SOURCE_TIMEOUT', `Timed out fetching ${resource}.`);
+    }
+    throw new SourceMediaError('SOURCE_NETWORK_ERROR', `Could not fetch ${resource} from the source.`);
+  }
 }
 
 async function fetchText(url) {
@@ -138,7 +155,7 @@ async function decryptSegment(segment, ciphertext) {
   const keyUrl = segment.key.url;
   let rawKey = state.keys.get(keyUrl);
   if (!rawKey) {
-    rawKey = await fetchBuffer(keyUrl);
+    rawKey = await fetchBuffer(keyUrl, 'the encryption key');
     if (rawKey.byteLength !== 16) throw Error(`AES key is ${rawKey.byteLength} bytes, expected 16`);
     state.keys.set(keyUrl, rawKey);
   }
@@ -154,17 +171,15 @@ function looksLikeTs(buffer) {
 }
 
 async function appendSegment(segment) {
-  const encrypted = await fetchBuffer(segment.url);
+  const encrypted = await fetchBuffer(segment.url, `segment ${segment.sequence}`);
   const clear = await decryptSegment(segment, encrypted);
   if (!looksLikeTs(clear)) {
-    throw Error(`Segment ${segment.sequence} is not standard 188-byte MPEG-TS after decryption`);
+    throw new SourceMediaError('INVALID_TS_SEGMENT', `Segment ${segment.sequence} is not standard 188-byte MPEG-TS after decryption.`);
   }
   await appendTrack('input', new Uint8Array(clear));
   state.segments++;
   state.mediaSeconds += Number.isFinite(segment.duration) ? segment.duration : 0;
   state.lastSequence = segment.sequence;
-  state.lastSegmentAt = Date.now();
-
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -181,10 +196,10 @@ async function finishRecording() {
     if (state.cancelReason || (state.backend === 'native' && state.error)) {
       if (state.job || state.backend === 'native') {
         await state.storage.abort(state.job || {jobId:state.jobId, abort:new AbortController()},
-          state.cancelReason || 'failed');
+          state.cancelReason || 'failed', {message:state.error, code:state.errorCode});
       }
     } else if (state.job) {
-      await state.storage.finalize(state.job, state.trackSizes);
+      await state.storage.finalize(state.job);
       if (state.backend === 'opfs' && state.format === 'ts') {
         if (state.bytes) {
           try {
@@ -204,12 +219,12 @@ async function finishRecording() {
       }
     }
   } catch (error) {
-    if (state.backend === 'native' && state.job) {
-      await state.storage.abort(state.job, 'failed').catch(() => {});
-    }
     if (!state.error && !state.cancelReason) {
       state.error = `Saving recording failed: ${error.message}`;
-      state.errorCode = error.code;
+      state.errorCode = error.code || 'FINALIZE_FAILED';
+      if (state.backend === 'native' && state.job) {
+        await state.storage.abort(state.job, 'failed', {message:state.error, code:state.errorCode}).catch(() => {});
+      }
     }
   } finally {
     state.job = null;
@@ -303,9 +318,13 @@ async function runRecording(metadata, url, audioUrl, savedName) {
     else await record();
   } catch (error) {
     if (!state.cancelReason) {
-      state.error = !savedName && state.backend === 'native' && !(error instanceof NativeUploadError)
-        ? 'Could not collect the source media.' : String(error.message || error);
-      state.errorCode = error.code;
+      if (state.backend === 'native' && !(error instanceof SourceMediaError || error instanceof NativeUploadError)) {
+        state.error = savedName ? 'Could not read the saved MPEG-TS recording.' : 'Could not collect the source media.';
+        state.errorCode = savedName ? 'SAVED_RECORDING_READ_FAILED' : 'SOURCE_MEDIA_ERROR';
+      } else {
+        state.error = String(error.message || error);
+        state.errorCode = error.code;
+      }
     }
   } finally {
     await finishRecording();
@@ -341,7 +360,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       state.state = 'cancelling';
       state.cancelSignal.abort();
       if (state.backend === 'native' && state.job) nativeStorage.interrupt(state.job);
-      if (state.cancelReason === 'host_disconnected') {
+      if (state.cancelReason === 'host_disconnected' && !state.error) {
         state.error = 'Native recording host disconnected.';
         state.errorCode = 'HOST_UNAVAILABLE';
       }
@@ -379,12 +398,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     Object.assign(state, {
       jobId:msg.jobId, backend, format, source:saved ? 'saved-ts' : undefined,
       errorCode:undefined, fallback:msg.fallback,
-      storage:backend === 'native' ? nativeStorage : opfs, trackSizes:{}, mediaTracks:new Set(),
+      storage:backend === 'native' ? nativeStorage : opfs, mediaTracks:new Set(),
       cancelSignal:new AbortController(), cancelReason:null,
       state: 'recording', url, segments: 0, bytes: 0,
       error: '', exportError: '', job: null, fileName: saved ? msg.name : '', keys: new Map(), maxMinutes: requestedMinutes,
       running: true, stopping: false, startedAt: Date.now(), endedAt: null, mediaSeconds: 0,
-      lastSequence: null, lastSegmentAt: null, retryCount: 0, gaps: 0, totalSegments: null, totalMediaSeconds: null, vod: false,
+      lastSequence: null, retryCount: 0, gaps: 0, totalSegments: null, totalMediaSeconds: null, vod: false,
       lastMessage: saved ? 'Uploading saved MPEG-TS recording' : 'Connecting to playlist'
     });
     state.run = runRecording({jobId:msg.jobId, mode:format, connection:msg.connection}, url, msg.audioUrl || '', saved ? msg.name : '');

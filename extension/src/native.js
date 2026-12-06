@@ -131,11 +131,10 @@ class NativeJobs {
     if (!force && !settings.nativeEnabled) return {enabled:false};
     if (this.active?.host) return {...this.active.host, enabled:settings.nativeEnabled};
     try {
-      const info = await this.withClient(async (client, hello) => {
-        await client.request('ping');
-        return {available:true, ffmpeg:hello.capabilities.ffmpeg, ffprobe:hello.capabilities.ffprobe,
-          version:hello.host_version};
-      });
+      const info = await this.withClient((_, hello) => ({
+        available:true, ffmpeg:hello.capabilities.ffmpeg, ffprobe:hello.capabilities.ffprobe,
+        version:hello.host_version
+      }));
       return {...info, enabled:settings.nativeEnabled};
     } catch (error) {
       return {enabled:settings.nativeEnabled, available:false, code:error.code, error:error.message};
@@ -228,11 +227,11 @@ class NativeJobs {
     const old = job.status;
     const bytes = Object.values(message.committed || {}).reduce((sum, count) => sum + count, 0);
     const state = phase === 'recording' && old.state === 'stopping' ? 'stopping' : phase;
+    const failure = message.error?.code === 'RECORDING_FAILED' ? job.recorderFailure || message.error : message.error;
     job.status = {...old, state, bytes, eventSeq:message.event_seq, reconcile:false,
       endedAt:['recording', 'stopping'].includes(state) ? old.endedAt : old.endedAt || Date.now(),
-      error:state === 'error' ? message.error?.message || old.error : undefined,
-      errorCode:message.error?.code, canRetry:message.can_retry, outputPath:message.output_path,
-      outputBytes:message.output_bytes};
+      error:state === 'error' ? failure?.message || old.error : undefined,
+      errorCode:failure?.code, canRetry:message.can_retry, outputPath:message.output_path};
     if (old.state !== state || old.reconcile) void this.remember(job).catch(console.error);
     if (!NATIVE_BUSY.includes(state) && this.active === job) {
       this.release(job);
@@ -240,7 +239,7 @@ class NativeJobs {
     }
   }
 
-  async recorderCommand(type, {jobId, trackSizes, failed}) {
+  async recorderCommand(type, {jobId, trackSizes, failure}) {
     const job = this.active;
     if (!job?.created || job.id !== jobId) throw new NativeError('HOST_UNAVAILABLE', 'The native recording job is no longer connected.');
     if (type === 'NATIVE_OFFSET') return job.client.request('get_status', {job_id:jobId});
@@ -248,7 +247,8 @@ class NativeJobs {
       job.status.endedAt = Date.now();
       return job.client.request('finalize_job', {job_id:jobId, track_bytes:trackSizes});
     }
-    return job.client.request('cancel_job', {job_id:jobId, failed:!!failed});
+    job.recorderFailure ??= failure;
+    return job.client.request('cancel_job', {job_id:jobId, failed:true});
   }
 
   async cancel() {

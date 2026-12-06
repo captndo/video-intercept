@@ -140,7 +140,8 @@ async function startJob({type, fields, format, title, settings, source, outputNa
     return status;
   } catch (error) {
     if (backend.backend === 'native' && nativeJobs.active?.id === jobId) {
-      await nativeJobs.recorderCommand('NATIVE_ABORT', {jobId, failed:true}).catch(() => {});
+      const failure = {code:'RECORDER_START_FAILED', message:'The offscreen recorder did not start.'};
+      await nativeJobs.recorderCommand('NATIVE_ABORT', {jobId, failure}).catch(() => {});
     }
     throw error;
   }
