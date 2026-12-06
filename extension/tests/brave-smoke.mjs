@@ -250,6 +250,10 @@ async function smokeTest(mediaOrigin) {
   segmentDelay = 0;
   console.log('Brave recovered an interrupted job after a forced service worker restart.');
   execFileSync(host, ['uninstall'], {env, stdio:'pipe'});
+  await settings.run("document.querySelector('#check').click()");
+  await until('Brave reports the missing host registration', () => settings.run(
+    "/native messaging host not found/i.test(document.querySelector('#feedback').textContent)"
+  ));
   await cdp.send('Target.activateTarget', {targetId:media.targetId});
   await media.run("fetch('plain.m3u8').then(r => r.text())");
   await until('fallback detection', () => popup.run("!document.querySelector('#start').disabled"));

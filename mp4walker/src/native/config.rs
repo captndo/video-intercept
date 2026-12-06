@@ -88,14 +88,20 @@ pub fn data_root() -> io::Result<PathBuf> {
     }
 }
 
-fn brave_root() -> io::Result<PathBuf> {
+fn native_manifest_dirs() -> io::Result<Vec<PathBuf>> {
     let home = home()?;
-    let config = if cfg!(target_os = "macos") {
-        home.join("Library/Application Support")
-    } else {
+    if cfg!(target_os = "macos") {
+        let support = home.join("Library/Application Support");
+        // Brave's macOS startup redirects native messaging lookup to Chrome's directory.
+        return Ok(vec![
+            support.join("Google/Chrome/NativeMessagingHosts"),
+            support.join("BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+        ]);
+    }
+    Ok(vec![
         xdg("XDG_CONFIG_HOME", &home, ".config")
-    };
-    Ok(config.join("BraveSoftware/Brave-Browser/NativeMessagingHosts"))
+            .join("BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+    ])
 }
 
 pub fn is_extension_id(id: &str) -> bool {
@@ -177,28 +183,31 @@ pub fn install(args: &[String]) -> io::Result<()> {
     }
     result?;
     write_json(&root.join("config.json"), &Tools { ffmpeg, ffprobe })?;
-    let host_dir = brave_root()?;
-    fs::create_dir_all(&host_dir)?;
-    write_json(
-        &host_dir.join(format!("{HOST_NAME}.json")),
-        &json!({
-            "name": HOST_NAME, "description": "Video Intercept native processing host",
-            "path": executable, "type": "stdio", "allowed_origins": [format!("chrome-extension://{id}/")]
-        }),
-    )?;
-    println!("Registered {HOST_NAME} in {}", host_dir.display());
+    let manifest = json!({
+        "name": HOST_NAME, "description": "Video Intercept native processing host",
+        "path": executable, "type": "stdio", "allowed_origins": [format!("chrome-extension://{id}/")]
+    });
+    for host_dir in native_manifest_dirs()? {
+        fs::create_dir_all(&host_dir)?;
+        write_json(&host_dir.join(format!("{HOST_NAME}.json")), &manifest)?;
+        println!("Registered {HOST_NAME} in {}", host_dir.display());
+    }
     Ok(())
 }
 
 pub fn uninstall() -> io::Result<()> {
-    match fs::remove_file(brave_root()?.join(format!("{HOST_NAME}.json"))) {
-        Ok(()) => {
-            println!("Removed Brave registration. Native data and recordings are still on disk.")
+    let mut removed = false;
+    for host_dir in native_manifest_dirs()? {
+        match fs::remove_file(host_dir.join(format!("{HOST_NAME}.json"))) {
+            Ok(()) => removed = true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            println!("No Brave registration was present.")
-        }
-        Err(error) => return Err(error),
+    }
+    if removed {
+        println!("Removed Brave registration. Native data and recordings are still on disk.");
+    } else {
+        println!("No Brave registration was present.");
     }
     Ok(())
 }

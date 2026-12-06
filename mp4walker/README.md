@@ -25,6 +25,8 @@ mp4walker/target/release/mp4walker-native install YOUR_EXTENSION_ID
 
 The installer finds FFmpeg and records its absolute path for Brave. Pass an absolute FFmpeg path as the second argument if you use a custom installation. The same installer command updates an existing registration. Use the same unpacked extension path to keep its ID and existing browser recordings.
 
+On macOS, Brave looks for Native Messaging manifests in the shared `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/` directory. The installer writes its manifest there and in Brave’s own directory, using the extension ID you supply. [Brave startup code](https://github.com/brave/brave-core/blob/v1.100.62/app/brave_main_delegate.cc#L128-L151)
+
 Launch Brave normally, including from Finder on macOS, and open **Settings** in the recorder popup. Choose an existing absolute output folder on a local filesystem, enable native recording, and click **Test connection**. A successful recording displays its final MP4 path. Stop & save finishes the current segment and starts processing. Cancel stops the job before publication. When conversion fails after source verification, **Retry** uses the staged sources. **Clean up** deletes the native job data and leaves any published MP4 in the output folder.
 
 Successful jobs remove their staged source tracks by default. Failed and interrupted jobs keep their data for inspection or explicit cleanup. When retained input reaches 50 GiB, clean up a native job before starting another. On macOS, job data lives in `~/Library/Application Support/Video Intercept/jobs/`. On Linux it lives in `${XDG_DATA_HOME:-~/.local/share}/video-intercept/jobs/`. Job directories contain the manifest and any retained tracks or FFmpeg diagnostics.

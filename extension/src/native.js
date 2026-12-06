@@ -13,13 +13,18 @@ class NativeError extends Error {
   }
 }
 
+function disconnectedHost(detail) {
+  const message = 'The native recording host disconnected.';
+  return new NativeError('HOST_UNAVAILABLE', detail ? `${message} ${detail}` : message);
+}
+
 class NativeClient {
   constructor(onEvent = () => {}, onDisconnect = () => {}) {
     this.pending = new Map();
     try {
       this.port = chrome.runtime.connectNative(HOST_NAME);
-    } catch {
-      throw new NativeError('HOST_UNAVAILABLE', 'Brave could not open the native recording host.');
+    } catch (error) {
+      throw disconnectedHost(error.message);
     }
     this.port.onMessage.addListener(message => {
       if (!message || typeof message !== 'object') return;
@@ -39,10 +44,11 @@ class NativeClient {
       }
     });
     this.port.onDisconnect.addListener(() => {
-      void chrome.runtime.lastError;
+      const detail = chrome.runtime.lastError?.message;
       if (this.closed) return;
-      this.close(false);
-      onDisconnect();
+      const error = disconnectedHost(detail);
+      this.close(false, error);
+      onDisconnect(error);
     });
   }
 
@@ -52,7 +58,7 @@ class NativeClient {
   }
 
   request(type, payload = {}, timeout = 12_000) {
-    if (this.closed) return Promise.reject(new NativeError('HOST_UNAVAILABLE', 'The native recording host disconnected.'));
+    if (this.closed) return Promise.reject(this.closeError);
     const request_id = crypto.randomUUID();
     const message = {v:1, type, request_id, ...payload};
     if (new TextEncoder().encode(JSON.stringify(message)).byteLength > 64 * 1024) {
@@ -66,9 +72,9 @@ class NativeClient {
       this.pending.set(request_id, {resolve, reject, timer, jobId:payload.job_id});
       try {
         this.port.postMessage(message);
-      } catch {
+      } catch (error) {
         this.settle(request_id);
-        reject(new NativeError('HOST_UNAVAILABLE', 'The native recording host disconnected.'));
+        reject(disconnectedHost(error.message));
       }
     });
   }
@@ -81,12 +87,13 @@ class NativeClient {
     return reply;
   }
 
-  close(disconnect = true) {
+  close(disconnect = true, error = disconnectedHost()) {
     if (this.closed) return;
     this.closed = true;
+    this.closeError = error;
     for (const [id, waiter] of this.pending) {
       this.settle(id);
-      waiter.reject(new NativeError('HOST_UNAVAILABLE', 'The native recording host disconnected.'));
+      waiter.reject(error);
     }
     if (disconnect) this.port.disconnect();
   }
@@ -189,10 +196,10 @@ class NativeJobs {
   connect(job) {
     return new NativeClient(
       message => this.apply(job, message),
-      () => {
+      error => {
         if (this.active !== job || !job.created) return;
         job.status = {...job.status, state:'error', errorCode:'HOST_UNAVAILABLE',
-          error:'Native recording host disconnected.', endedAt:job.status.endedAt || Date.now(), reconcile:true};
+          error:error.message, endedAt:job.status.endedAt || Date.now(), reconcile:true};
         this.release(job);
         void this.remember(job).catch(console.error);
         void this.relay('NATIVE_DISCONNECTED', {jobId:job.id}).catch(() => {});

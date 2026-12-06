@@ -26,7 +26,7 @@ async function checkHost() {
   try {
     hostStatus = await send('NATIVE_CHECK');
     $('nativeHost').textContent = hostStatus.enabled
-      ? (hostStatus.available ? (hostStatus.ffmpeg ? 'Native host connected · FFmpeg available' : 'Native host connected · FFmpeg missing') : 'Native host unavailable')
+      ? (hostStatus.available ? (hostStatus.ffmpeg ? 'Native host connected · FFmpeg available' : 'Native host connected · FFmpeg missing') : hostStatus.error || 'Native host unavailable')
       : '';
   } catch {
     $('nativeHost').textContent = 'Native host status unavailable';
