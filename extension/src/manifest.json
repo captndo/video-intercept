@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "HLS Network Recorder",
+  "version": "0.6.1",
+  "description": "Record authorized HLS transport streams and unencrypted CMAF VOD tracks.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "webRequest",
+    "storage",
+    "unlimitedStorage",
+    "offscreen",
+    "webNavigation",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://play.nova.bg/*",
+    "https://*.cdn.bg/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://www.masterclass.com/*",
+    "https://edge.masterclass.com/*",
+    "https://vz-b1526298-633.b-cdn.net/*",
+    "https://phlearn.com/*",
+    "https://*.phlearn.com/*",
+    "https://*.b-cdn.net/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}

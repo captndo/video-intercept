@@ -1,0 +1,4 @@
+.agents/
+.codex/
+mp4walker/target/
+mp4walker/__pycache__/

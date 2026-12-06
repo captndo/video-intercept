@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recording settings</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <h1>Recording settings</h1>
+  <form class="panel" id="settings">
+    <label class="choice"><input type="checkbox" id="nativeEnabled"> Save recordings as MP4 with the native host</label>
+    <label for="outputDirectory">Output folder</label>
+    <input id="outputDirectory" type="text" placeholder="/Users/you/Movies" autocomplete="off" spellcheck="false">
+    <p class="hint">Enter the absolute path of an existing folder on this computer.</p>
+    <label class="choice"><input type="checkbox" id="keepSources"> Keep source tracks after a successful conversion</label>
+    <label class="choice"><input type="checkbox" id="allowFallback"> Save in browser storage when the native host is unavailable at startup</label>
+    <div class="line"><button class="primary" type="submit">Save settings</button><button type="button" class="quiet" id="check">Test connection</button></div>
+    <p id="feedback" aria-live="polite"></p>
+  </form>
+  <script src="native.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

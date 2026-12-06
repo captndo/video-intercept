@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HLS Network Recorder</title><link rel="stylesheet" href="popup.css">
+</head><body>
+  <header class="line"><h1>HLS Recorder</h1><button id="options" class="quiet">Settings</button></header>
+  <section class="panel"><div class="line"><strong>Detected stream</strong><button id="detect" class="quiet">↻ Detect</button></div><p id="detected" class="hint">Start playback to detect a stream…</p><p class="hint">Audio and video are selected automatically from the active tab.</p></section><section class="panel monitor" aria-live="polite">
+    <div class="line"><div class="state"><span id="dot" class="dot"></span><strong id="status">Checking…</strong></div><span id="elapsed" class="mono">00:00</span></div>
+    <div class="stats"><div><span>Segments</span><strong id="segments">0</strong></div><div><span>Media duration</span><strong id="duration">00:00</strong></div><div><span>Saved size</span><strong id="size">0 MiB</strong></div></div>
+    <div class="line footer"><span id="progress"></span></div><div class="line footer"><span id="gaps">Missing segments: 0</span><span id="retries"></span></div>
+    <div class="line footer"><span id="message">Ready</span></div>
+    <p id="nativeHost" class="hint"></p>
+    <p id="jobDetails" class="hint"></p>
+    <p id="outputPath" class="hint output-path"></p>
+  </section>
+  <section class="panel"><div class="line"><label for="maxMinutes">Automatic stop after</label><input id="maxMinutes" type="number" value="0" min="0" max="720" step="1" style="width:75px"> <span>minutes</span></div><p class="hint">0 means no limit. VOD uses media duration; live streams use elapsed time.</p></section>
+  <p id="error" role="alert"></p>
+  <div class="actions"><button id="start" class="primary">● Start recording</button><button id="stop" class="quiet">■ Stop &amp; save</button><button id="cancel" class="danger">Cancel</button></div>
+  <section class="panel"><div class="line"><strong>Saved recordings</strong><button id="refreshFiles" class="quiet">↻ Refresh</button></div><div id="files" class="saved-list"><p class="hint">No recordings yet</p></div></section>
+  <section id="nativeHistory" class="panel" hidden><div class="line"><strong>Native jobs</strong>
+    <button id="copyDiagnostics" class="quiet">Copy diagnostics</button></div>
+    <div id="nativeJobs" class="saved-list"></div>
+  </section>
+  <script src="popup.js"></script>
+</body></html>

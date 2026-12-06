@@ -1,0 +1,5 @@
+body { width:min(100%, 560px); margin:28px auto; }
+form { margin-top:16px; }
+.choice { display:flex; align-items:baseline; gap:7px; margin:12px 0; }
+#outputDirectory { display:block; width:100%; margin-top:5px; padding:8px; border:1px solid #cdd8e9; border-radius:6px; font:inherit; }
+#feedback { margin-bottom:0; }
